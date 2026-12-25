@@ -65,7 +65,8 @@ interface UsageSource {
 
 type MachineReading = { host: UsageSource["host"]; snapshot: UsageSnapshot };
 
-const HOST_USAGE_TIMEOUT_MS = 8_000;
+const HOST_USAGE_TIMEOUT_MS = 12_000;
+const SUPPLEMENTAL_USAGE_TIMEOUT_MS = 4_000;
 
 /** Connected machines only, so an offline machine's accounts stay hidden until it reconnects. */
 async function connectedHosts(sdk: UsageSdk): Promise<UsageSource["host"][]> {
@@ -92,10 +93,7 @@ export async function loadUsageSnapshot(
   ]);
   const readings = await Promise.all(
     hosts.map(async (host) => {
-      const response = await withTimeout(
-        loadRawUsage(sdk, host.id),
-        HOST_USAGE_TIMEOUT_MS,
-      ).catch(() => null);
+      const response = await loadRawUsage(sdk, host.id).catch(() => null);
       return response === null ? null : { host, response };
     }),
   );
@@ -244,10 +242,12 @@ async function loadRawUsage(
   sdk: UsageSdk,
   hostId: string | null,
 ): Promise<RawUsageResponse> {
-  const bulk =
+  const bulk = await withTimeout(
     hostId === null
-      ? await sdk.system.usageLimits()
-      : await sdk.system.usageLimits({ hostId });
+      ? sdk.system.usageLimits()
+      : sdk.system.usageLimits({ hostId }),
+    HOST_USAGE_TIMEOUT_MS,
+  );
   const missing = SUPPLEMENTAL_PROVIDER_IDS.filter(
     (providerId) => bulk[providerId] === undefined,
   );
@@ -255,9 +255,12 @@ async function loadRawUsage(
   const extras = await Promise.all(
     missing.map(async (providerId) => {
       try {
-        return hostId === null
-          ? await sdk.system.usageLimits({ providerId })
-          : await sdk.system.usageLimits({ hostId, providerId });
+        return await withTimeout(
+          hostId === null
+            ? sdk.system.usageLimits({ providerId })
+            : sdk.system.usageLimits({ hostId, providerId }),
+          SUPPLEMENTAL_USAGE_TIMEOUT_MS,
+        );
       } catch {
         return {} as RawUsageResponse;
       }

@@ -900,6 +900,7 @@ export function mountSidebarUsageStrip(signal: AbortSignal): () => void {
   let isOverviewOpen = false;
   let isLoading = false;
   let refreshQueued = false;
+  let refreshQueuedForce = false;
   let isLoadingPreferences = false;
   let lastError: string | null = null;
   let lastLoadedAt = 0;
@@ -992,7 +993,7 @@ export function mountSidebarUsageStrip(signal: AbortSignal): () => void {
     );
     refresh.title = lastError ?? "Refresh agent usage";
     refresh.append(refreshGlyph());
-    refresh.addEventListener("click", () => void load());
+    refresh.addEventListener("click", () => void load(true));
     return refresh;
   };
 
@@ -1435,10 +1436,11 @@ export function mountSidebarUsageStrip(signal: AbortSignal): () => void {
     });
   };
 
-  const load = async (): Promise<void> => {
+  const load = async (force = false): Promise<void> => {
     if (disposed) return;
     if (isLoading) {
       refreshQueued = true;
+      refreshQueuedForce = refreshQueuedForce || force;
       return;
     }
     isLoading = true;
@@ -1454,7 +1456,7 @@ export function mountSidebarUsageStrip(signal: AbortSignal): () => void {
         {
           method: "POST",
           headers: { "content-type": "application/json" },
-          body: JSON.stringify(null),
+          body: JSON.stringify(force ? { force: true } : null),
           credentials: "same-origin",
           signal: requestController.signal,
         },
@@ -1476,9 +1478,11 @@ export function mountSidebarUsageStrip(signal: AbortSignal): () => void {
       requestController = null;
       isLoading = false;
       const shouldRefresh = refreshQueued;
+      const queuedForce = refreshQueuedForce;
       refreshQueued = false;
+      refreshQueuedForce = false;
       render();
-      if (shouldRefresh && !disposed) void load();
+      if (shouldRefresh && !disposed) void load(queuedForce);
     }
   };
 

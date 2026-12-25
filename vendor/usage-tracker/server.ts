@@ -12,8 +12,14 @@ import {
   resolveDeepSeekApiKey,
 } from "./lib/deepseek-balance.ts";
 import { loadUsageSnapshot } from "./lib/load-usage.ts";
-import { getCachedAntigravityUsage } from "./lib/antigravity-probe.ts";
-import { getCachedOpenCodeUsage } from "./lib/opencode-probe.ts";
+import {
+  getCachedAntigravityUsage,
+  refreshAntigravityUsage,
+} from "./lib/antigravity-probe.ts";
+import {
+  getCachedOpenCodeUsage,
+  refreshOpenCodeUsage,
+} from "./lib/opencode-probe.ts";
 import { createResetActionGate, type ResetPrepareResult } from "./lib/reset-action-gate.ts";
 import { PROVIDER_IDS, withCodexResetCredits } from "./lib/usage.ts";
 import { createResetSources } from "./lib/reset-sources.ts";
@@ -144,7 +150,10 @@ export const usageRpcContract = defineRpcContract({
     output: z.object({ providerId: z.string(), resourceId: z.string() }).nullable(),
   },
   getLimits: {
-    input: z.null(),
+    input: z.union([
+      z.null(),
+      z.object({ force: z.boolean().optional() }).strict(),
+    ]),
     output: z
       .object({
         fetchedAt: z.string(),
@@ -298,7 +307,8 @@ export default function plugin(bb: BbPluginApi) {
       if (binding?.state !== "confirmed" || !binding.resourceId || !binding.providerId) return null;
       return { providerId: binding.providerId, resourceId: binding.resourceId };
     },
-    async getLimits() {
+    async getLimits(input) {
+      const force = input?.force === true;
       const preferences = await settings.get();
       const claudeKeychainService = preferences.claudeKeychainService.trim();
       const routedAccounts = loadPoolAccountRecords();
@@ -324,6 +334,12 @@ export default function plugin(bb: BbPluginApi) {
               budget: deepSeekBudget,
             })
           : Promise.resolve(null),
+        force && preferences.enableAntigravity
+          ? refreshAntigravityUsage()
+          : Promise.resolve(),
+        force && preferences.enableOpenCode
+          ? refreshOpenCodeUsage()
+          : Promise.resolve(),
       ]);
       // OpenCode Go quota is not part of BB's usage limits, so the plugin's own
       // probe fills it in; a snapshot reading still wins when the probe cannot.
