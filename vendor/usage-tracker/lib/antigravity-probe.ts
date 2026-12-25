@@ -52,8 +52,8 @@ function stringValue(record: Record<string, unknown>, ...keys: string[]): string
 
 function fractionValue(record: Record<string, unknown>): number | null {
   const value = record.remaining_fraction ?? record.remainingFraction;
-  return typeof value === "number" && Number.isFinite(value) && value >= 0 && value <= 1
-    ? value
+  return typeof value === "number" && Number.isFinite(value) && value >= 0
+    ? Math.min(1, value)
     : null;
 }
 
